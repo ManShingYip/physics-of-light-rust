@@ -4,6 +4,8 @@ mod expr;
 mod force;
 mod scene;
 mod solver;
+pub mod bench_b1;
+pub mod bench_b2;
 
 #[wasm_bindgen]
 pub fn add(left: u64, right: u64) -> u64 {

@@ -230,3 +230,33 @@ live 站重新載入後 prism + dispersion + time-avg 正常顯示。教訓：**
   檢驗 Δθ_GR/Δθ_Newt→2）負責；規格已鎖定於 `docs/PREREGISTER.md`，執行器 `physics_benchmarks` **尚未實作**。
 - 同步新增 `CITATION.cff`、`data/tabletop_double_slit.csv`（模板）、`docs/README_PATCH_AND_DATA.md`、
   `docs/CODE_TEMPLATES_BUNDLE.md`（Phase 1–4 模板，未啟用）。README 與 `?` help overlay 已更新為誠實定位。
+
+## E41 — 2027-01-01 Phase 1A 首次真實求解器定量基準（B1 + B2 + B6，全部失敗保留）
+指令：`cargo run --release --example physics_benchmarks -- --mode full --steps 1200 --out bench/results.json`
+基準 tag：`prereg-v1`｜程式碼基準 commit：`91e82a1`｜`uses_real_solver: true`｜所有模擬值來自 `crate::solver::wave_step` 與 `crate::flux_vel2`。
+耗時：B1 64² 4.2s、128² 19.9s、256² 161.9s；B2 64² 0.8s、128² 5.7s、256² 41.3s。
+**套件退出碼 = 1**（因 NC-1/NC-2 未觸發；依 PREREGISTER 強制負控規則，整體驗證 FAIL）。`bench/results.json` 已完整寫入（valid JSON）。
+
+### B1 雙縫標度律（`Δy_th = λL/d`，`d`×`λ` 9 組，`L=0.55`）
+- 離散色散：`sin(ω) = cdt·4[sin²(kx/2)+sin²(ky/2)]`，`ω = asin(4·cdt·sin²(π/(λN)))`，`cdt=0.10`。
+- **N=64**：只有 1/9 有效（λ=0.030 時 λN=1.92 cells < Nyquist）；`slope=null, R²=null`，`max_rel_err=0.595`，`l2_mean=3.557` → **EXCEEDED_TARGET**（解析度不足）。
+- **N=128**：8/9 有效；`slope=1.0548`（目標 [0.95,1.05]，僅超 0.0048），`R²=0.9194`（<0.99），`max_rel_err=0.4341`（>>5%），`l2_mean=0.4684`（>10%）→ **EXCEEDED_TARGET**。
+- **N=256**：3/9 有效（其餘 6 組峰距不規則）；`slope=1.0035`（達標），`R²=0.8146`（<0.99），`max_rel_err=0.0712`（7.1% >5%），`l2_mean=0.3382`（>10%）→ **EXCEEDED_TARGET**。
+- 收斂階數（代表組 d=0.12, λ=0.040）：`e64=1.0`、`e128=0.21062`、`e256=0.489005`；`p(64→128)=2.2473`、`p(128→256)=−1.2152`（非單調，未達 `e256<e128<e64` 與 `p>0.5`）→ **EXCEEDED_TARGET**。
+- 初步根因：48×48 粗遮罩（縫寬半高 0.025 只對應 ~1 GN cell；屏障/縫幾何離散化誤差）；`wave_step` 數值色散使有效波長偏離連續 `λL/d` 假設（`k0/sin k0` 修正未施加，依規則不事後校正）；時間平均窗口與峰值偵測在 256² 出現多峰不規則；guidance 粒子柱密度與 wave 強度包絡 L2 仍大（0.34–0.47），需要更長平均或密度估計器。
+
+### B2 Snell 折射（`n₂∈{1.2,1.4,1.6}` × `θ₁∈{15°,25°,35°}`，斜界面、穿透區時間平均通量角）
+- **N=64/128/256 全部 0/9 PASS**；`max_rel_err = 0.4632 / 0.4625 / 1.4502`；`all_sign_ok=false`、`monotonic=false`。→ **EXCEEDED_TARGET（全數）**。
+- 收斂誤差（n₂=1.4, θ₁=25°）：`0.34918 / 0.34413 / 0.35003`；`p = +0.0211 / −0.0245`（模型偏差，唔收斂）。
+- 根因（已用真實求解器證實）：`wave_step` 把 `exp(−iω(n−1))` 乘到整個新場，介質內有效 `K_eff = e^{iφ/2}·sin(ω−φ/2)/cdt`（`φ=ω(n−1)`）為複數；實部隨 n 減小 → **n>1 反而遠離法線偏折（與 Snell 反向）**，虛部造成空間增益；`n₂=1.6` 在 256² 後期不穩定（`sig` ~10³–10⁴）。需要正確的全波折射更新（例如半步 split-step 相位/波速更新或 Fermat 一致格式），屬求解器物理缺陷，不能改門檻。
+
+### B6-B 強制負面控制（依規則任何一項未觸發 → exit 1）
+- **NC-1**（遮蔽單縫）：`triggered=false` — 單縫剖面被同一 B1 評估器判為 `valid=true, peaks=16, dy=0.0417, spacing_cv=0.285`（單縫包絡漣漪被誤當週期條紋）→ **未觸發（FAIL）**。
+- **NC-2**（去相干 `I₁+I₂`）：`triggered=false` — `valid=true, peaks=17, dy=0.0407, spacing_cv=0.168` → **未觸發（FAIL）**。
+- **NC-3**（反轉 n−1 符號，n_bad=0.60）：`triggered=true`（θ₂=23.498°, `sin_ratio=1.060`，相對原 n=1.4 誤差 24.3%，Snell/sign 檢查失敗）✓。
+- **NC-4**（空直方圖 mass=0）：`triggered=true`（回傳 InvalidData，非 PASS）✓。
+- 根因：B1 評估器只靠「峰數 ≥3 且相鄰峰距變異係數可接受」判有效，未要求相位相干性/高調制對比（例如 `cv` 或可見度），所以單縫與非相干疊加都過；需要修正 B1 判準（屬評估器 bug，非改 PREREGISTER 門檻）。
+
+### 判斷與下一步（不更動 PREREGISTER 門檻）
+- 相位 1A 結論：**求解器與評估器均未達標**；B1 斜率在 256² 已接近理論（1.0035），但 R²、單組誤差、L2、收斂階數全數超標；B2 係求解器折射更新本身反向；NC-1/NC-2 評分器需要加入相干性/調制度判準。全部失敗數字已保留於 `bench/results.json` 與本條 E41，冇修改 `docs/PREREGISTER.md` 門檻。
+- 後續修正方向：B2 換正確折射更新；B1 修正粗遮罩幾何/峰值偵測（不改理論式）與評估器相位相干判準；修好後重跑 `--mode full` 並追加 E42。
