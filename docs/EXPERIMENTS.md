@@ -167,3 +167,20 @@ solver::laplacian panic_bounds_check），模擬迴圈停死（t 凍結）。
 修：四條通道改 `vec![0.0; n]`（n=width×height）；加單元測試 `dispersion_works_at_128_and_256`。
 驗證：cargo test 13/13；重建 wasm；node 直接 `new WaveEngine(128,128) + set_scene(3) + set_disp(true) + step()` 正常；
 live 站重新載入後 prism + dispersion + time-avg 正常顯示。教訓：**所有 per-res buffer 長度須跟 n，唔可以硬編碼 96²**。
+
+## E38 — 2026-12-31 紅隊審計（`examples/redteam.rs`）
+攻擊與結果（steps=1200、64²、source-free unity 實驗室）：
+1. **「hforce 係獨立第五公式」→ 否證**：源強度歸零後 gravity 無作用；guidance/hforce centroid 差
+   |Δc|=0.0015–0.0085（<1%），只來自重生 RNG stream 不同。矩陣實際只有 4 條獨立公式；hforce 視為 guidance 的
+   重複欄，唔可以當額外獨立證據。
+2. **「PASS 靠種子彩數」→ 初步通過**：guidance/hforce 在 env 5/1/3 各跑 seeds 0..9（10 個）全部 10/10 PASS；
+   centroid 範圍：env5 [0.459,0.475]、env1 [0.462,0.472]、env3 [0.631,0.641]。
+3. **「步數未收斂」→ 通過**：steps 300/600/900/1200/1500 全數維持同一 P/f 矩陣；prism guidance centroid
+   0.665→0.637→0.621（drift ~0.04），corpuscular 一直 ~0.50，判別唔依賴 1200 呢個甜蜜點。
+4. **「判準造假」→ 最弱環節**：doubleslit `1.5×mean` 峰門檻係敏感帶——corpuscular seed0 在 1.2–1.3×mean 會
+   誤判成 3+ 峰，guidance seed0 在 2.0×mean 會掉到 2 峰；有效窗口約 1.4–1.8，1.5 在中間但唔算闊。
+   prism `|centroid−0.5|>0.02` margin 大（guidance ~0.13 vs corpus ~0.001）；shadow mid<sides 穩定。
+5. **「解析度無關」→ 唔可以講**：矩陣固定 64²，live 預設 128/256 只做了色散 crash 修復（E37），未在 128/256
+   重跑整個矩陣。
+紅隊結論：可講「此離散模型（64²、300–1500 步、10 種子）內，flux-advected guidance 三關全綠，且對種子/步數穩定」；
+唔可以講「hforce 係獨立第五公式」「自然已證明」「閾值係唯一自然選擇」。
