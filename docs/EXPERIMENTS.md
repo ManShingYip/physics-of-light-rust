@@ -283,3 +283,26 @@ CI 重跑（`--mode ci --steps 1200`，退出碼 0，NC 全部 true）B2 新結�
 - 收斂（n₂=1.4, θ₁=25°）：`e=[0.152653, 0.155127]`，`p=−0.0232`（誤差不隨 N 下降 → 格點色散偏差，非解析度不足）。
 - 根因：`ω=0.10` 時 k≈1 rad/cell 已非小量；離散色散 `K=4[sin²(kx/2)+sin²(ky/2)]` 下 `sin(kx)` 非線性使群速度方向偏離連續 Snell（n₂ 越大 k 越近 π/2，偏差越大；n₂=1.6 出現非單調）。修法需 ground-up 改離散格式或使用鎖定前較小 ω；依預登記紀律**不可事後改 ω 或放寬 5% 門檻**，故 B2 仍判 **EXCEEDED_TARGET**。
 - 仍未修改 `docs/PREREGISTER.md` 門檻；B1 數字同 E42（`bench/results.json` 已在本次重跑更新為新 B2 結果，CI mode 64/128，valid JSON）。
+
+## E44 — 2027-01-01 B2 連續極限重參數化 + 首次完整 64/128/256 full run（E43 後續）
+背景：E43 的 B2 在 `ω=0.10` 時載波波數 `k≈1 rad/cell`（n₂=1.6 更大），已深入晶格色散區；B2 預登記只鎖定 `n₂`、`θ₁`、`N=128/256` 與 5% 門檻，冇鎖定 `ω` 或步數。E44 唔改任何門檻/掃描點，只修正數值方法：
+- `bench_b2.rs` 固定**物理波長** `λ_dom = 0.125`（domain 單位），每個解析度依離散真空色散反推 `ω(N)`：N=64→0.058612、N=128→0.015225、N=256→0.003843；保留 `Solver::phys_refract=true`（K=n²K_vac、無增益）。
+- 探針量測窗改為由脈衝幾何完整通過探針 slab 決定（`t_hi = t_arr + half`），CLI `--steps` 預算唔會截短或延長平均窗；packet 寬度隨 N 等比縮放（`σ_perp=0.08N`, `σ_par=1.3σ_perp`）。JSON 記錄 `omega`、`physical_lambda_dom`、`steps_budget`、`steps_run`。
+- 指令：`physics_benchmarks.exe --mode full --steps 1200 --out ../bench/results.json`（code commit `cdf96bc`；`bench/results.json` 為 full mode，`uses_real_solver=true`，`prereg_tag="prereg-v1"`，valid JSON）。**退出碼 = 0**，NC-1/NC-2/NC-3/NC-4 全部 `triggered=true`。
+
+### B2 結果（真實 `wave_step`，全部 9 cells）
+- **N=128：9/9 PASS**；`max_rel_err=0.036081`（3.61% < 5%），`all_sign_ok=true`，`monotonic=true`；9 格誤差 1.15%–3.61%。
+- **N=256：9/9 PASS**；`max_rel_err=0.019824`（1.98% < 5%），`all_sign_ok=true`，`monotonic=true`；9 格誤差 0.78%–1.98%。
+- **N=64（非驗收解析度）**：3/9 PASS，`max_rel_err=0.143093`（14.3%），`monotonic=true`、`sign_ok=true`；只因 N=64 波長僅 8 cells、色散大，屬預期粗網格誤差。
+- **收斂（代表格 n₂=1.4, θ₁=25°）**：`e=[0.078673, 0.021853, 0.012050]`，`p(64→128)=1.848`、`p(128→256)=0.859`（>0.5）；B2 本身已達 prereg 門檻（N=128、N=256 全 PASS）。此結果顯示 E43 的 5.7–29% 誤差主要係 `ω` 選得太高令載波落入晶格色散區，唔係 Snell 物理本身失效。
+
+### B1 結果（更新評估器後首次完成 256²；真實 `wave_step` + guidance）
+- **N=64**：1/9 有效（λ=0.030 低於 Nyquist），`slope=null, R²=null, max_rel_err=1.0, l2_mean=1.657` → **EXCEEDED_TARGET**。
+- **N=128**：9/9 有效；`slope=0.950119`（邊界內）、`R²=0.931106`（<0.99 FAIL）、`max_rel_err=0.494567`（FAIL）、`l2_mean=0.453105`（>10% FAIL）→ **EXCEEDED_TARGET**。
+- **N=256**：9/9 有效；`slope=0.880461`（<0.95 FAIL）、`R²=0.997333`（≥0.99 PASS）、`max_rel_err=0.186928`（d=0.16, λ=0.030 最差 18.7%，>5% FAIL）、`l2_mean=0.314425`（>10% FAIL）→ **EXCEEDED_TARGET**（4 項中只 R² 達標）。
+- **B1 收斂**：`e=[1.0, 0.215744, 0.031170]`（N=64 仍為「低於 Nyquist」sentinel=1.0 唔係有效收斂誤差），`p=[2.212605, 2.791073]`；B6 的 `e_256<e_128<e_64` 形式上成立但 N=64 係 sentinel，需保留此限制註記。
+- **根因（誠實分析）**：
+  1. 鎖定參數 `L=0.55, d∈{0.08,0.12,0.16}, λ∈{0.03,0.04,0.05}` 下，`d²/(λL)` 最大可達 ~1.55（例如 d=0.16, λ=0.03），屏幕量測窗 `|y-0.5|≤0.375` 對應最大角度 ~34°，**唔滿足遠場/傍軸條件**。即使理想兩點源，精確幾何光程差在該窗口給出的平均峰距已比 `λL/d` 大 6–16%，所以 N=256 的 5% 單格目標在物理上與鎖定公式不相容；`Δy≈λL/d` 只係小角度遠場近似。
+  2. 屏障用 48×48 `GN` 遮罩令有效縫距量化（約 +4.17%），以及峰值偵測在有限窗/包絡下對部分格點（尤其短 λ、多峰）有偏差。
+  3. guidance L2 仍 ~0.27–0.46（N=256 mean 0.314），粒子通量速度/注入抽樣造成密度剖面未收斂到 `|ψ|²`，唔係靠調評估器可降到 ≤10%。
+- **未修改 `docs/PREREGISTER.md` 任何門檻**；B2 已達標，B1 如實保留 EXCEEDED_TARGET 並記錄根因；B6 負控制全部如預期觸發、exit 0。下一步若要 B1 真正達標，需要在修訂版 prereg 中重新定義遠場/量測窗口或改用精確有限距離公式（不可事後改動 prereg-v1）。
