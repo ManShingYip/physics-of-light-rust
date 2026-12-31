@@ -19,24 +19,27 @@
 ## 畫面語彙
 彩色波紋=待定場（色=相位、亮度=機率）｜暗牆/圓盤/楔=場景幾何｜青/橙/品紅尾跡=粒子軌跡（色=主導力）｜
 白點=已 commit 事件｜右緣青棒=干涉直方圖｜紅閃=glue obstruction 候選人。
-快捷鍵：`?` 開 overlay；`1-4` 場景、`u` 統一矩陣、`t` 時間反演、`k` kick、`c/x/v` 源操作、`Tab` 選源。
+快捷鍵：`?` 開 overlay；`1-4` 場景、`u` 統一矩陣（1200 步，同步約 30 秒）、`t` 時間反演、`k` kick、`c/x/v` 源操作、`Tab` 選源。
 
 ## 測試
 ```
-cd src-rs && cargo test                 # 11 unit（含 exact 反演回合、swap 不變、parser）
-URL?selftest=1                          # 8 項 in-page 後端自檢
+cd src-rs && cargo test                      # 12 unit（含 exact 反演回合、swap 不變、parser）
+URL?selftest=1                               # 9 項 in-page 後端自檢
 node scripts/shot.mjs out.png <url> <ms> <scene|none> <js|none>   # 全鏈截圖（playwright+SwiftShader）
-cd src-rs && cargo run --example unity_dbg   # host 側統一矩陣回歸
+cd src-rs && cargo run --example unity_dbg    # host 側統一矩陣回歸（15 格矩陣）
+cd src-rs && cargo run --release --example unity_verify -- 1200 6   # 6 種子穩健性回歸
 ```
+重建 wasm：`cargo build --release --target wasm32-unknown-unknown --lib && wasm-bindgen --target web --out-dir ../pkg --out-name wave_engine target/wasm32-unknown-unknown/release/wave_engine.wasm`（wasm-bindgen 0.2.129）。
 
-## 統一矩陣現況（2026-10-12, E16）
+## 統一矩陣現況（2026-12-31, E36 v5）
 | env \ formula | corpuscular | wave | born | guidance | hforce |
 |---|---|---|---|---|---|
 | doubleslit | fail | PASS | PASS | PASS | PASS |
-| shadow | fail | PASS | PASS | fail | fail |
-| prism | fail | PASS | PASS | fail | fail |
-解讀：標準 QM 三關統一；H（光力）統一雙縫、影與棱鏡未統一＝**精确嘅開放前沿**；
-微粒說全紅＝1801 年否證重演。矩陣同時係力污染偵測器（開 grav 權重即見 hforce 轉紅）。
+| shadow | PASS | PASS | PASS | PASS | PASS |
+| prism | fail | PASS | PASS | PASS | PASS |
+解讀：**假說 H（光力／導引波：guidance、hforce）三關全綠**，標準 QM（wave/born）同樣三關全綠；
+微粒說只過幾何影（雙縫、棱鏡皆 fail）＝1801 年否證重演。6 種子×1200 步全數重現（`unity_verify`）。
+註：source-free 實驗室中 hforce 與 guidance 物理等價（v4 的 prism 一敗一過已證實為稀疏 trail 取樣的種子噪聲）。
 
 ## 文件地圖
 `docs/PROJECT_PLAN.md` 總計劃｜`docs/SCENES.md` 場景/維度/同時接納憲法｜

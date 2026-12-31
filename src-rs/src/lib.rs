@@ -144,9 +144,13 @@ fn count_peaks(h: &[f32; HIST_BINS]) -> u32 {
     if mx < 1e-6 {
         return 0;
     }
+    // A fringe peak must stand clear of both the global max AND the flat background:
+    // 1.5x the mean rejects shot-noise bumps in a flat (corpuscular two-slit) histogram.
+    let mean: f32 = h.iter().sum::<f32>() / HIST_BINS as f32;
+    let thr = (0.25 * mx).max(1.5 * mean);
     let mut peaks = 0u32;
     for i in 1..HIST_BINS - 1 {
-        if h[i] > 0.25 * mx && h[i] >= h[i - 1] && h[i] > h[i + 1] {
+        if h[i] > thr && h[i] >= h[i - 1] && h[i] > h[i + 1] {
             peaks += 1;
         }
     }
@@ -554,6 +558,18 @@ impl WaveEngine {
                 alive: true,
                 hue: 0,
             });
+        }
+    }
+
+    /// Time-averaged particle density in a column around `obs` (unity matrix estimator).
+    /// Each step contributes alive particles within ±0.02 of obs, so the histogram is an
+    /// ensemble + time average instead of a handful of snapshot trail points.
+    fn accumulate_col(&self, obs: f32, h: &mut [f32; HIST_BINS]) {
+        for p in self.particles.iter() {
+            if p.alive && (p.x - obs).abs() < 0.02 {
+                let b = ((p.y * HIST_BINS as f32) as usize).min(HIST_BINS - 1);
+                h[b] += 1.0;
+            }
         }
     }
 
@@ -977,9 +993,11 @@ impl WaveEngine {
                 if fi > 0 {
                     rows.push(',');
                 }
-                let hist = self.unity_cell(*env, fi, steps);
+                let hist = self.unity_cell_seed(*env, fi, steps, 0);
                 let pass = self.unity_pred(*env, &hist);
-                rows.push_str(&format!("{{\"f\":\"{}\",\"pass\":{},\"hist\":[", names[fi], pass));
+                let mass: f32 = hist.iter().sum();
+                let cen = centroid(&hist);
+                rows.push_str(&format!("{{\"f\":\"{}\",\"pass\":{},\"centroid\":{:.4},\"mass\":{:.2},\"hist\":[", names[fi], pass, cen, mass));
                 for (bi, v) in hist.iter().enumerate() {
                     if bi > 0 {
                         rows.push(',');
@@ -994,7 +1012,16 @@ impl WaveEngine {
         rows
     }
 
-    fn unity_cell(&self, env: u32, formula: usize, steps: u32) -> [f32; HIST_BINS] {
+    /// Raw unity cell for one (env, formula) with a seed offset. Public for regression tools.
+    pub fn unity_probe(&self, env: u32, formula: usize, steps: u32, seed: u64) -> String {
+        let h = self.unity_cell_seed(env, formula, steps, seed);
+        let pass = self.unity_pred(env, &h);
+        let mass: f32 = h.iter().sum();
+        let cen = centroid(&h);
+        format!("{{\"pass\":{},\"centroid\":{:.4},\"mass\":{:.2}}}", pass, cen, mass)
+    }
+
+    fn unity_cell_seed(&self, env: u32, formula: usize, steps: u32, seed: u64) -> [f32; HIST_BINS] {
         let mut e = WaveEngine::new(64, 64);
         e.set_batch(true);
         e.set_scene(env);
@@ -1006,20 +1033,23 @@ impl WaveEngine {
             e.step(0.016);
         }
         let obs = match env { 5 => 0.5, 3 => 0.85, _ => 0.8 };
+        let off = seed.wrapping_mul(0x9E3779B97F4A7C15);
         match formula {
             0 => {
                 e.reg = force::Registry { w: [0.0; 4], on: [false; 4], slots: [0,1,2,3] };
-                e.spawn_uniform(300, 777);
-                let mut s0 = 31337u64;
+                e.spawn_uniform(300, 777u64.wrapping_add(off));
+                let mut s0 = 31337u64.wrapping_add(off);
+                let mut h = [0.0f32; HIST_BINS];
                 for _ in 0..steps {
                     e.step_force(1.0);
                     e.kill_in_mask();
                     while e.particles_len() < 200 {
                         e.spawn_uniform(20, s0);
-                        s0 += 1;
+                        s0 = s0.wrapping_add(1);
                     }
+                    e.accumulate_col(obs, &mut h);
                 }
-                e.hist_from_trails(obs)
+                h
             }
             1 => {
                 let w = e.width as usize;
@@ -1028,7 +1058,7 @@ impl WaveEngine {
             }
             2 => {
                 e.clear_commits();
-                e.sample_commits(obs, 200, 4242);
+                e.sample_commits(obs, 200, 4242u64.wrapping_add(off));
                 let mut h = [0.0f32; HIST_BINS];
                 for c in e.commits.iter() {
                     let b = ((c.y * HIST_BINS as f32) as usize).min(HIST_BINS - 1);
@@ -1038,36 +1068,44 @@ impl WaveEngine {
             }
             3 => {
                 e.reg = force::Registry { w: [1.0, 0.0, 0.0, 0.0], on: [true, false, false, false], slots: [0,1,2,3] };
-                e.spawn(300, 777);
-                let mut s2 = 918273u64;
+                e.spawn(300, 777u64.wrapping_add(off));
+                let mut s2 = 918273u64.wrapping_add(off);
+                let mut h = [0.0f32; HIST_BINS];
                 for _ in 0..steps {
                     e.step(0.016);
                     e.kill_in_mask();
                     while e.particles_len() < 200 {
                         e.spawn(20, s2);
-                        s2 += 1;
+                        s2 = s2.wrapping_add(1);
                     }
+                    e.accumulate_col(obs, &mut h);
                 }
-                e.hist_from_trails(obs)
+                h
             }
             _ => {
                 e.reg = force::Registry { w: [1.0, 0.3, 0.0, 0.0], on: [true, true, false, false], slots: [0,1,2,3] };
-                e.spawn(300, 777);
-                let mut s3 = 5150u64;
+                e.spawn(300, 777u64.wrapping_add(off));
+                let mut s3 = 5150u64.wrapping_add(off);
+                let mut h = [0.0f32; HIST_BINS];
                 for _ in 0..steps {
                     e.step(0.016);
                     e.kill_in_mask();
                     while e.particles_len() < 200 {
                         e.spawn(20, s3);
-                        s3 += 1;
+                        s3 = s3.wrapping_add(1);
                     }
+                    e.accumulate_col(obs, &mut h);
                 }
-                e.hist_from_trails(obs)
+                h
             }
         }
     }
 
     fn unity_pred(&self, env: u32, h: &[f32; HIST_BINS]) -> bool {
+        let mass: f32 = h.iter().sum();
+        if mass < 1e-4 {
+            return false;
+        }
         match env {
             5 => count_peaks(h) >= 3,
             1 => {
@@ -1075,7 +1113,7 @@ impl WaveEngine {
                 // sides must sit OUTSIDE the cone.
                 let mid = h[10] + h[11] + h[12] + h[13];
                 let sides = h[3] + h[4] + h[5] + h[6] + h[18] + h[19] + h[20] + h[21];
-                mid < sides
+                mid + sides > 0.0 && mid < sides
             }
             _ => {
                 let c = centroid(h);
