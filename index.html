@@ -8,7 +8,7 @@
       content="Physics of Light: a composable light-phenomena sandbox. A Rust/WASM backend holds un-collapsed wave fields and force-driven photon particles; a WebGPU/WGSL frontend renders observation as commitment. Scenes, force channels, dimension ladder, and a unity matrix test whether one formula answers all experiments."
     />
     <title>Physics of Light — Frontend/Backend</title>
-    <script type="module" crossorigin src="./assets/index-DJLzQYSw.js"></script>
+    <script type="module" crossorigin src="./assets/index-DIuAUJaa.js"></script>
     <link rel="stylesheet" crossorigin href="./assets/index-BaH1JRUj.css">
   </head>
   <body>
@@ -113,9 +113,11 @@ drag           2D: move force source | 3D: orbit camera (shift=pan, wheel=zoom)
 ?              toggle this help
 
 SELFTEST: append ?selftest=1 to URL — runs backend assertions in-page.
-UNITY MATRIX: rows = scenes (5 doubleslit / 1 shadow / 3 prism / 7 gravity-well), cols = formulas
+UNITY MATRIX (exploration layer, heuristic PASS/fail, NOT a physics proof):
+rows = scenes (5 doubleslit / 1 shadow / 3 prism / 7 coupling demo), cols = formulas
 (corpuscular / wave / born / guidance / hforce).
-A column all-PASS = that formula answers every environment at once.
+Row 7* is a gravity-slot coupling demo (only hforce has a gravity term) - not a fair falsification test.
+See docs/PHYSICS_SPEC.md, docs/PREREGISTER.md and docs/EXPERIMENTS.md E36-E40.
     </div>
     <pre id="selftest" style="display:none; position: fixed; bottom: 1rem; right: 1rem; color: #9f9; font-family: monospace; font-size: 12px; background: rgba(0,0,0,0.7); padding: 0.6rem; border-radius: 8px;"></pre>
   </body>
