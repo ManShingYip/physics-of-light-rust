@@ -61,7 +61,7 @@ node scripts/shot.mjs out.png <url> <ms> <scene|none> <js|none>          # 全�
 
 ## 文件地圖
 
-`docs/PHYSICS_SPEC.md` 物理規格｜`docs/PREREGISTER.md` 定量基準鎖定書｜`docs/EXPERIMENTS.md` 實驗與紅隊紀錄｜`docs/TESTS.md` 測試目錄｜`docs/SCENES.md` 場景｜`docs/PROJECT_PLAN.md` 總計劃｜`docs/CODE_TEMPLATES_BUNDLE.md` Phase 1–4 模板｜`docs/README_PATCH_AND_DATA.md` 定位補丁與實測 CSV 說明。
+`docs/PHYSICS_SPEC.md` 物理規格｜`docs/PREREGISTER.md` 定量基準鎖定書｜`docs/EXPERIMENTS.md` 實驗與紅隊紀錄｜`docs/TESTS.md` 測試目錄｜`docs/SCENES.md` 場景｜`docs/PROJECT_PLAN.md` 總計劃｜`docs/CODE_TEMPLATES_BUNDLE.md` Phase 1–4 模板｜`docs/archive/README_PATCH_AND_DATA.md` 定位補丁與實測 CSV 說明。
 
 ## 架構一句話
 
