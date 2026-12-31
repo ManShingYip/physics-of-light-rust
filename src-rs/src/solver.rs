@@ -4,6 +4,9 @@ pub struct Solver {
     pub rev: bool,
     pub drive: bool,
     pub sponge: bool,
+    /// Physical refractive potential update (-2i*phi*psi term) used by quantitative
+    /// benchmarks (Snell). Default false keeps legacy phase-kick behaviour of the UI.
+    pub phys_refract: bool,
     pub pre_re: Vec<f32>,
     pub pre_im: Vec<f32>,
     pub t: f32,
@@ -15,7 +18,7 @@ pub struct Solver {
 
 impl Solver {
     pub fn new() -> Solver {
-        Solver { drive: true, rev: false, sponge: true, pre_re: Vec::new(), pre_im: Vec::new(), t: 0.0, scratch_re: Vec::new(), scratch_im: Vec::new(), lap_r: Vec::new(), lap_i: Vec::new() }
+        Solver { drive: true, rev: false, sponge: true, phys_refract: false, pre_re: Vec::new(), pre_im: Vec::new(), t: 0.0, scratch_re: Vec::new(), scratch_im: Vec::new(), lap_r: Vec::new(), lap_i: Vec::new() }
     }
 }
 
@@ -156,13 +159,21 @@ pub fn wave_step(
             let gy = ((y * GN) / h).min(GN - 1);
             let gi = gy * GN + gx;
             if !s.rev {
-                let phi = omega * (n[gi] - 1.0);
-                let cf = phi.cos();
-                let sf = phi.sin();
-                let rr = a * cf + b * sf;
-                let ii = -a * sf + b * cf;
-                a = rr;
-                b = ii;
+                if s.phys_refract {
+                    // Dispersion is sin(omega) = cdt*K - phi; setting phi=(n^2-1)*sin(omega)
+                    // gives K=n^2*K_vac, i.e. k=n*k_vac exactly (Snell index n, no gain).
+                    let phi = (n[gi] * n[gi] - 1.0) * omega.sin();
+                    a = s.pre_re[i] - 2.0 * cdt * li - 2.0 * phi * si[i];
+                    b = s.pre_im[i] + 2.0 * cdt * lr + 2.0 * phi * sr[i];
+                } else {
+                    let phi = omega * (n[gi] - 1.0);
+                    let cf = phi.cos();
+                    let sf = phi.sin();
+                    let rr = a * cf + b * sf;
+                    let ii = -a * sf + b * cf;
+                    a = rr;
+                    b = ii;
+                }
                 if mask[gi] > 0.5 {
                     a *= 0.55;
                     b *= 0.55;

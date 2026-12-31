@@ -271,3 +271,15 @@ live 站重新載入後 prism + dispersion + time-avg 正常顯示。教訓：**
 - **B2 N=64/128**：0/9 PASS；`max_rel_err=0.4632 / 0.4625`；`sign_ok=false`、`monotonic=false`（根因同 E41：`wave_step` 相位 kick 造成反向折射與增益/不穩定）→ **EXCEEDED_TARGET**。
 - **256² 狀態**：更新版 `--mode full` 在 256² B1 執行過久（>4 分鐘未完成 B1 256），本次在時間限制下中止；`bench/results.json` 為完整 valid JSON 的 CI mode（64/128）。256² 需在後續用更長 timeout / 夜間 CI 重跑，E41 舊版 256² 數字不可與更新版混用。
 - 未修改 `docs/PREREGISTER.md` 任何門檻；所有新舊失敗數字均保留。
+
+## E43 — 2027-01-01 B2 折射更新修正（`Solver::phys_refract`）與重跑
+變更：`src-rs/src/solver.rs` 新增 `Solver::phys_refract`（預設 false，保留 UI 舊行為）。B2 benchmark 設為 true：
+把原本整場相位旋轉 `e^{-iω(n-1)}`（會造成複數 K_eff、反向折射與增益）改為對稱實勢項
+`new = pre - 2i·cdt·K·cur + 2i·φ·cur`，取 `φ=(n²-1)·sin(ω)`，使色散 `sinω = cdt·K − φ` 給出 `K = n²·K_vac`（k=n·k_vac），
+無增益、n>1 向法線偏折。`bench_b2` 註記同步更新。
+CI 重跑（`--mode ci --steps 1200`，退出碼 0，NC 全部 true）B2 新結果：
+- **N=64**：0/9 PASS；`max_rel_err=0.2922`；`monotonic=false`（n₂=1.4→1.6 角變大）；`all_sign_ok=true`（全部向法線偏折、無舊版反向/爆散）；誤差 5.7%–29.2%。
+- **N=128**：0/9 PASS；`max_rel_err=0.2932`；`monotonic=false`；`all_sign_ok=true`；誤差 5.8%–29.3%；代表格 n₂=1.4/θ₁=25° 誤差 0.1551（舊版 0.3441 大幅改善）。
+- 收斂（n₂=1.4, θ₁=25°）：`e=[0.152653, 0.155127]`，`p=−0.0232`（誤差不隨 N 下降 → 格點色散偏差，非解析度不足）。
+- 根因：`ω=0.10` 時 k≈1 rad/cell 已非小量；離散色散 `K=4[sin²(kx/2)+sin²(ky/2)]` 下 `sin(kx)` 非線性使群速度方向偏離連續 Snell（n₂ 越大 k 越近 π/2，偏差越大；n₂=1.6 出現非單調）。修法需 ground-up 改離散格式或使用鎖定前較小 ω；依預登記紀律**不可事後改 ω 或放寬 5% 門檻**，故 B2 仍判 **EXCEEDED_TARGET**。
+- 仍未修改 `docs/PREREGISTER.md` 門檻；B1 數字同 E42（`bench/results.json` 已在本次重跑更新為新 B2 結果，CI mode 64/128，valid JSON）。
