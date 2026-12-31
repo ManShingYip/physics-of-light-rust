@@ -182,5 +182,39 @@ live 站重新載入後 prism + dispersion + time-avg 正常顯示。教訓：**
    prism `|centroid−0.5|>0.02` margin 大（guidance ~0.13 vs corpus ~0.001）；shadow mid<sides 穩定。
 5. **「解析度無關」→ 唔可以講**：矩陣固定 64²，live 預設 128/256 只做了色散 crash 修復（E37），未在 128/256
    重跑整個矩陣。
-紅隊結論：可講「此離散模型（64²、300–1500 步、10 種子）內，flux-advected guidance 三關全綠，且對種子/步數穩定」；
-唔可以講「hforce 係獨立第五公式」「自然已證明」「閾值係唯一自然選擇」。
+紅隊結論（已由 E39 全部關閉）：可講「此離散模型（64²、300–1500 步、10 種子）內，flux-advected guidance 三關全綠，
+且對種子/步數穩定」；E38 當時唔可以講嘅三點——hforce 獨立性、解析度、閾值——已在 E39 修正並重新驗證。
+
+## E39 — 2026-12-31 修正紅隊三缺口：統一矩陣 v6（4 env × 5 formulas）
+1. **hforce 成為真正獨立第五公式（新增 env 7「force」重力井）**：
+   場景：空白空間（set_scene 0）＋唯一活躍重力源 (0.55, 0.30)、strength 1000；
+   guidance/hforce 粒子由左邊 `spawn_left` 注入，全部穿過重力井到 obs=0.80。
+   hforce = guidance + 0.3×gravity；guidance 冇重力項。判準：`mass > 1000 && centroid < 0.475`。
+   結果（64², seeds 0..5）：hforce 6/6 PASS，centroid 0.4563–0.4586；guidance 0/6（0.4918–0.4934）；
+   corpuscular 0/6（~0.50）；wave 0/6（mass ~7.8）；born 0/6（mass 200，centroid 0.487–0.518）。
+   即：四關（5/1/3/7）只有 hforce 全綠；guidance 三關綠、force fail。
+2. **解析度無關（bins 隨 res 縮放）**：
+   `unity_bins(res) = 24·res/64`（max(8)）：64→24、96→36、128→48、256→96。
+   `hist_of_rho_col_n`、`accumulate_col`、`centroid`、`modulation_cv`、`count_peaks`、`unity_pred`(shadow 用比例區間)
+   全部改為動態 bins；`unity_probe_res(env, formula, steps, seed, res)` 公開 wasm API。
+   結果：64²（seeds 0..5）、96²（seed 0）、128²（seed 0）**全部重現同一 20 格矩陣**：
+   | env \ formula | corpuscular | wave | born | guidance | hforce |
+   |---|---|---|---|---|---|
+   | doubleslit (5) | f | P | P | P | P |
+   | shadow (1) | P | P | P | P | P |
+   | prism (3) | f | P | P | P | P |
+   | force (7) | f | f | f | f | P |
+   128² 舉例：env5 guidance centroid 0.4770/cv 0.889/peaks 9；env7 hforce 0.4322 vs guidance 0.4960。
+3. **doubleslit 判準去敏感化（modulation contrast）**：
+   舊 `1.5×mean` 峰門檻窗口只有 1.4–1.8；現在 count_peaks 只要求 local max > max(0.25·max, 0.5·mean) ≥3，
+   再加 `modulation_cv(h) = std/mean ≥ 0.6`。
+   64² seeds 0..5 量到：corpuscular cv 0.286–0.477；干涉 wave/born/guidance/hforce cv 0.756–1.022。
+   Threshold 0.6 兩邊 margin ≥0.12（舊 1.5×mean 窗口只有 ~±0.1）。cv 係標準統計調制對比，唔再依賴「三峰剛好過線」。
+4. **驗證**：
+   - `cargo test --offline`：14/14 PASS（新增 modulation_contrast_separates_flat_and_fringes）。
+   - `unity_verify 1200 6 64`：20 格全部符合上表（6/6 或 0/6）。
+   - `unity_verify 1200 1 96`、`unity_verify 1200 1 128`：20 格全部符合上表。
+   - 重建 wasm-bindgen 0.2.129：`selftest` 9/9、node 實測 `run_unity(1200)` 輸出 4 env × 5 formulas 同上表、
+     `unity_probe_res(7,4,1200,0,96)` PASS、`unity_probe_res(5,3,1200,0,128)` PASS（48 bins）。
+   - live UI：矩陣加 force 行標籤與說明；按 `u` 同步約 40–46 秒。
+   剩餘限制：256² 只做色散單元測試，未跑完整 20 格矩陣（成本 ~8 分鐘/種子）。

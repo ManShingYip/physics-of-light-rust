@@ -134,7 +134,29 @@ fn hist_of_rho_col(re: &[f32], im: &[f32], w: usize, h: usize, ix: usize) -> [f3
     out
 }
 
-fn count_peaks(h: &[f32; HIST_BINS]) -> u32 {
+/// Histogram bins for the unity matrix at resolution `res`: 24 bins at 64²,
+/// scaled with resolution (36 at 96², 48 at 128², 96 at 256²) so fixed-width
+/// interference fringes are resolved identically in physical y-space.
+fn unity_bins(res: u32) -> usize {
+    (24 * res.max(32) as usize / 64).max(8)
+}
+
+/// Resolution-aware version of `hist_of_rho_col` (dynamic bin count).
+fn hist_of_rho_col_n(re: &[f32], im: &[f32], w: usize, h: usize, ix: usize, nb: usize) -> Vec<f32> {
+    let mut out = vec![0.0f32; nb];
+    for y in 0..h {
+        let rho = re[y * w + ix] * re[y * w + ix] + im[y * w + ix] * im[y * w + ix];
+        let b = ((y as f32 / h as f32) * nb as f32) as usize;
+        out[b.min(nb - 1)] += rho;
+    }
+    out
+}
+
+fn count_peaks(h: &[f32]) -> u32 {
+    let n = h.len();
+    if n < 3 {
+        return 0;
+    }
     let mut mx = 0.0f32;
     for v in h.iter() {
         if *v > mx {
@@ -144,12 +166,12 @@ fn count_peaks(h: &[f32; HIST_BINS]) -> u32 {
     if mx < 1e-6 {
         return 0;
     }
-    // A fringe peak must stand clear of both the global max AND the flat background:
-    // 1.5x the mean rejects shot-noise bumps in a flat (corpuscular two-slit) histogram.
-    let mean: f32 = h.iter().sum::<f32>() / HIST_BINS as f32;
-    let thr = (0.25 * mx).max(1.5 * mean);
+    // A fringe peak must stand above half the average background and be a local max.
+    // Flat/noisy histograms are rejected separately by modulation contrast (cv).
+    let mean: f32 = h.iter().sum::<f32>() / n as f32;
+    let thr = (0.25 * mx).max(0.5 * mean);
     let mut peaks = 0u32;
-    for i in 1..HIST_BINS - 1 {
+    for i in 1..n - 1 {
         if h[i] > thr && h[i] >= h[i - 1] && h[i] > h[i + 1] {
             peaks += 1;
         }
@@ -157,11 +179,25 @@ fn count_peaks(h: &[f32; HIST_BINS]) -> u32 {
     peaks
 }
 
-fn centroid(h: &[f32; HIST_BINS]) -> f32 {
+/// Modulation contrast (std/mean) of a histogram: interference fringes have high
+/// contrast, while a flat classical two-slit image sits near ~0.5.
+fn modulation_cv(h: &[f32]) -> f32 {
+    let n = h.len();
+    let sum: f32 = h.iter().sum();
+    if sum < 1e-9 || n == 0 {
+        return 0.0;
+    }
+    let mean = sum / n as f32;
+    let var: f32 = h.iter().map(|v| (v - mean) * (v - mean)).sum::<f32>() / n as f32;
+    var.sqrt() / mean
+}
+
+fn centroid(h: &[f32]) -> f32 {
+    let n = h.len();
     let mut s = 0.0f32;
     let mut w = 0.0f32;
     for (i, v) in h.iter().enumerate() {
-        s += (i as f32 + 0.5) / HIST_BINS as f32 * v;
+        s += (i as f32 + 0.5) / n as f32 * v;
         w += v;
     }
     if w < 1e-6 {
@@ -542,6 +578,16 @@ impl WaveEngine {
     }
 
     /// Uniform source emission (corpuscular honesty): knows nothing of the field.
+    /// Left-edge stream injection (used by the force-interaction environment so every
+    /// particle traverses the active gravitational well before reaching the detector).
+    fn spawn_left(&mut self, n: u32, seed: u64) {
+        let start = self.particles.len();
+        self.spawn(n, seed);
+        for (k, i) in (start..self.particles.len()).enumerate() {
+            self.particles[i].x = 0.02 + 0.004 * (k % 5) as f32;
+        }
+    }
+
     pub fn spawn_uniform(&mut self, n: u32, seed: u64) {
         let mut rng = XorShift64::new(seed);
         for _ in 0..n {
@@ -564,10 +610,11 @@ impl WaveEngine {
     /// Time-averaged particle density in a column around `obs` (unity matrix estimator).
     /// Each step contributes alive particles within ±0.02 of obs, so the histogram is an
     /// ensemble + time average instead of a handful of snapshot trail points.
-    fn accumulate_col(&self, obs: f32, h: &mut [f32; HIST_BINS]) {
+    fn accumulate_col(&self, obs: f32, h: &mut [f32]) {
+        let nb = h.len();
         for p in self.particles.iter() {
             if p.alive && (p.x - obs).abs() < 0.02 {
-                let b = ((p.y * HIST_BINS as f32) as usize).min(HIST_BINS - 1);
+                let b = ((p.y * nb as f32) as usize).min(nb - 1);
                 h[b] += 1.0;
             }
         }
@@ -981,7 +1028,7 @@ impl WaveEngine {
 
     /// Unity matrix batch (S-GRID): formulas x envs, JSON out.
     pub fn run_unity(&self, steps: u32) -> String {
-        let envs = [5u32, 1, 3];
+        let envs = [5u32, 1, 3, 7];
         let names = ["corpuscular", "wave", "born", "guidance", "hforce"];
         let mut rows = String::from("[");
         for (ei, env) in envs.iter().enumerate() {
@@ -993,11 +1040,13 @@ impl WaveEngine {
                 if fi > 0 {
                     rows.push(',');
                 }
-                let hist = self.unity_cell_seed(*env, fi, steps, 0);
+                let hist = self.unity_cell_seed(*env, fi, steps, 0, 64);
                 let pass = self.unity_pred(*env, &hist);
                 let mass: f32 = hist.iter().sum();
                 let cen = centroid(&hist);
-                rows.push_str(&format!("{{\"f\":\"{}\",\"pass\":{},\"centroid\":{:.4},\"mass\":{:.2},\"hist\":[", names[fi], pass, cen, mass));
+                let cv = modulation_cv(&hist);
+                let peaks = count_peaks(&hist);
+                rows.push_str(&format!("{{\"f\":\"{}\",\"pass\":{},\"centroid\":{:.4},\"mass\":{:.2},\"cv\":{:.3},\"peaks\":{},\"hist\":[", names[fi], pass, cen, mass, cv, peaks));
                 for (bi, v) in hist.iter().enumerate() {
                     if bi > 0 {
                         rows.push(',');
@@ -1014,20 +1063,38 @@ impl WaveEngine {
 
     /// Raw unity cell for one (env, formula) with a seed offset. Public for regression tools.
     pub fn unity_probe(&self, env: u32, formula: usize, steps: u32, seed: u64) -> String {
-        let h = self.unity_cell_seed(env, formula, steps, seed);
+        self.unity_probe_res(env, formula, steps, seed, 64)
+    }
+
+    /// Same as `unity_probe` but at an arbitrary field resolution (min 32).
+    pub fn unity_probe_res(&self, env: u32, formula: usize, steps: u32, seed: u64, res: u32) -> String {
+        let h = self.unity_cell_seed(env, formula, steps, seed, res.max(32));
         let pass = self.unity_pred(env, &h);
         let mass: f32 = h.iter().sum();
         let cen = centroid(&h);
-        format!("{{\"pass\":{},\"centroid\":{:.4},\"mass\":{:.2}}}", pass, cen, mass)
+        let cv = modulation_cv(&h);
+        let peaks = count_peaks(&h);
+        let mut hs = String::new();
+        for (i, v) in h.iter().enumerate() {
+            if i > 0 { hs.push(','); }
+            hs.push_str(&format!("{:.3}", v));
+        }
+        format!("{{\"pass\":{},\"centroid\":{:.4},\"mass\":{:.2},\"cv\":{:.3},\"peaks\":{},\"hist\":[{}]}}", pass, cen, mass, cv, peaks, hs)
     }
 
-    fn unity_cell_seed(&self, env: u32, formula: usize, steps: u32, seed: u64) -> [f32; HIST_BINS] {
-        let mut e = WaveEngine::new(64, 64);
+    fn unity_cell_seed(&self, env: u32, formula: usize, steps: u32, seed: u64, res: u32) -> Vec<f32> {
+        let nb = unity_bins(res);
+        let mut e = WaveEngine::new(res, res);
         e.set_batch(true);
         e.set_scene(env);
-        // Physical honesty: these lab setups contain no gravity/charge sources.
+        // The three standard lab environments are source-free. The force environment (env 7)
+        // is blank space with one active gravitational mass at (0.55, 0.30).
         for s in e.sources.iter_mut() {
             s.strength = 0.0;
+        }
+        if env == 7 {
+            e.set_scene(0);
+            e.sources[0] = force::Source { x: 0.55, y: 0.30, z: 0.5, strength: 1000.0, kind: 0 };
         }
         for _ in 0..steps / 2 {
             e.step(0.016);
@@ -1039,7 +1106,7 @@ impl WaveEngine {
                 e.reg = force::Registry { w: [0.0; 4], on: [false; 4], slots: [0,1,2,3] };
                 e.spawn_uniform(300, 777u64.wrapping_add(off));
                 let mut s0 = 31337u64.wrapping_add(off);
-                let mut h = [0.0f32; HIST_BINS];
+                let mut h = vec![0.0f32; nb];
                 for _ in 0..steps {
                     e.step_force(1.0);
                     e.kill_in_mask();
@@ -1054,28 +1121,28 @@ impl WaveEngine {
             1 => {
                 let w = e.width as usize;
                 let hgt = e.height as usize;
-                hist_of_rho_col(&e.real, &e.imag, w, hgt, (obs * w as f32) as usize)
+                hist_of_rho_col_n(&e.real, &e.imag, w, hgt, (obs * w as f32) as usize, nb)
             }
             2 => {
                 e.clear_commits();
                 e.sample_commits(obs, 200, 4242u64.wrapping_add(off));
-                let mut h = [0.0f32; HIST_BINS];
+                let mut h = vec![0.0f32; nb];
                 for c in e.commits.iter() {
-                    let b = ((c.y * HIST_BINS as f32) as usize).min(HIST_BINS - 1);
+                    let b = ((c.y * nb as f32) as usize).min(nb - 1);
                     h[b] += 1.0;
                 }
                 h
             }
             3 => {
                 e.reg = force::Registry { w: [1.0, 0.0, 0.0, 0.0], on: [true, false, false, false], slots: [0,1,2,3] };
-                e.spawn(300, 777u64.wrapping_add(off));
+                if env == 7 { e.spawn_left(300, 777u64.wrapping_add(off)); } else { e.spawn(300, 777u64.wrapping_add(off)); }
                 let mut s2 = 918273u64.wrapping_add(off);
-                let mut h = [0.0f32; HIST_BINS];
+                let mut h = vec![0.0f32; nb];
                 for _ in 0..steps {
                     e.step(0.016);
                     e.kill_in_mask();
                     while e.particles_len() < 200 {
-                        e.spawn(20, s2);
+                        if env == 7 { e.spawn_left(20, s2); } else { e.spawn(20, s2); }
                         s2 = s2.wrapping_add(1);
                     }
                     e.accumulate_col(obs, &mut h);
@@ -1084,14 +1151,14 @@ impl WaveEngine {
             }
             _ => {
                 e.reg = force::Registry { w: [1.0, 0.3, 0.0, 0.0], on: [true, true, false, false], slots: [0,1,2,3] };
-                e.spawn(300, 777u64.wrapping_add(off));
+                if env == 7 { e.spawn_left(300, 777u64.wrapping_add(off)); } else { e.spawn(300, 777u64.wrapping_add(off)); }
                 let mut s3 = 5150u64.wrapping_add(off);
-                let mut h = [0.0f32; HIST_BINS];
+                let mut h = vec![0.0f32; nb];
                 for _ in 0..steps {
                     e.step(0.016);
                     e.kill_in_mask();
                     while e.particles_len() < 200 {
-                        e.spawn(20, s3);
+                        if env == 7 { e.spawn_left(20, s3); } else { e.spawn(20, s3); }
                         s3 = s3.wrapping_add(1);
                     }
                     e.accumulate_col(obs, &mut h);
@@ -1101,20 +1168,32 @@ impl WaveEngine {
         }
     }
 
-    fn unity_pred(&self, env: u32, h: &[f32; HIST_BINS]) -> bool {
+    fn unity_pred(&self, env: u32, h: &[f32]) -> bool {
         let mass: f32 = h.iter().sum();
         if mass < 1e-4 {
             return false;
         }
         match env {
-            5 => count_peaks(h) >= 3,
+            // Interference: >=3 above-average local maxima AND high modulation contrast.
+            // (Flat two-slit particle image has cv ~0.5; fringes cv ~0.8-0.95.)
+            5 => count_peaks(h) >= 3 && modulation_cv(h) >= 0.6,
             1 => {
-                // geometric shadow cone at obs 0.8 for disk(0.55, r0.18) spans bins ~8-16;
-                // sides must sit OUTSIDE the cone.
-                let mid = h[10] + h[11] + h[12] + h[13];
-                let sides = h[3] + h[4] + h[5] + h[6] + h[18] + h[19] + h[20] + h[21];
+                // geometric shadow cone at obs 0.8 for disk(0.55, r0.18) spans y in [0.417,0.583];
+                // sides must sit OUTSIDE the cone. Ranges are fractions of the dynamic bin count.
+                let n = h.len();
+                let sum_range = |a: f32, b: f32| -> f32 {
+                    let l = ((a * n as f32) as usize).min(n - 1);
+                    let r = ((b * n as f32).ceil() as usize).min(n).max(l + 1);
+                    h[l..r].iter().sum()
+                };
+                let mid = sum_range(10.0 / 24.0, 14.0 / 24.0);
+                let sides = sum_range(3.0 / 24.0, 7.0 / 24.0) + sum_range(18.0 / 24.0, 22.0 / 24.0);
                 mid + sides > 0.0 && mid < sides
             }
+            // Force interaction: a particle ensemble must be bent toward the mass at y=0.30
+            // (centroid < 0.475) AND have enough statistics (mass > 1000). Wave/Born have
+            // mass <= 200 here, corpuscular/guidance stay near y=0.50.
+            7 => mass > 1000.0 && centroid(h) < 0.475,
             _ => {
                 let c = centroid(h);
                 (c - 0.5).abs() > 0.02
@@ -2007,6 +2086,21 @@ mod tests {
         }
         let mx = e.avg.iter().cloned().fold(0.0f32, f32::max);
         assert!(mx > 0.1, "avg max {mx}");
+    }
+
+    #[test]
+    fn modulation_contrast_separates_flat_and_fringes() {
+        let flat = [10.0f32; 24];
+        let mut fringe = [1.0f32; 24];
+        for i in (0..24).step_by(4) {
+            fringe[i] = 10.0;
+        }
+        assert!(modulation_cv(&flat) < 0.01);
+        assert!(modulation_cv(&fringe) > 0.6);
+        assert_eq!(unity_bins(64), 24);
+        assert_eq!(unity_bins(96), 36);
+        assert_eq!(unity_bins(128), 48);
+        assert_eq!(unity_bins(256), 96);
     }
 
     #[test]

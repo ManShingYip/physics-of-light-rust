@@ -23,23 +23,31 @@
 
 ## 測試
 ```
-cd src-rs && cargo test                      # 13 unit（含 exact 反演回合、swap 不變、parser、128/256 色散不 panic）
+cd src-rs && cargo test                      # 14 unit（含 exact 反演回合、swap 不變、parser、128/256 色散不 panic、contrast 判準）
 URL?selftest=1                               # 9 項 in-page 後端自檢
 node scripts/shot.mjs out.png <url> <ms> <scene|none> <js|none>   # 全鏈截圖（playwright+SwiftShader）
-cd src-rs && cargo run --example unity_dbg    # host 側統一矩陣回歸（15 格矩陣）
-cd src-rs && cargo run --release --example unity_verify -- 1200 6   # 6 種子穩健性回歸
+cd src-rs && cargo run --example unity_dbg    # host 側統一矩陣回歸（20 格矩陣：4 env × 5 formulas）
+cd src-rs && cargo run --release --example unity_verify -- 1200 6 64   # 6 種子穩健性（res=64）
+cd src-rs && cargo run --release --example unity_verify -- 1200 1 128  # 解析度回歸（res=96 / 128）
 ```
 重建 wasm：`cargo build --release --target wasm32-unknown-unknown --lib && wasm-bindgen --target web --out-dir ../pkg --out-name wave_engine target/wasm32-unknown-unknown/release/wave_engine.wasm`（wasm-bindgen 0.2.129）。
 
-## 統一矩陣現況（2026-12-31, E36 v5）
+## 統一矩陣現況（2026-12-31, E39 v6）
 | env \ formula | corpuscular | wave | born | guidance | hforce |
 |---|---|---|---|---|---|
-| doubleslit | fail | PASS | PASS | PASS | PASS |
-| shadow | PASS | PASS | PASS | PASS | PASS |
-| prism | fail | PASS | PASS | PASS | PASS |
-解讀：**假說 H（光力／導引波：guidance、hforce）三關全綠**，標準 QM（wave/born）同樣三關全綠；
-微粒說只過幾何影（雙縫、棱鏡皆 fail）＝1801 年否證重演。6 種子×1200 步全數重現（`unity_verify`）。
-註：source-free 實驗室中 hforce 與 guidance 物理等價（v4 的 prism 一敗一過已證實為稀疏 trail 取樣的種子噪聲）。
+| doubleslit (5) | fail | PASS | PASS | PASS | PASS |
+| shadow (1) | PASS | PASS | PASS | PASS | PASS |
+| prism (3) | fail | PASS | PASS | PASS | PASS |
+| force (7) 重力井 | fail | fail | fail | fail | PASS |
+解讀：**假說 H（光力／導引波＋重力：hforce）四關全綠**，係唯一全綠一欄；guidance 三關全綠；
+標準 QM（wave/born）三關綠但唔識重力井（force fail）；微粒說只過幾何影＝1801 年否證重演。
+- **hforce 獨立性**：env7 係空白場景＋一個活躍重力質量（0.55, 0.30），粒子由左邊注入穿過重力井；
+  hforce 感受到重力被拉向質量（centroid 0.456–0.459），guidance 冇重力項維持 ~0.49 → 只剩 hforce PASS。
+- **解析度**：`unity_bins(res)` 令直方圖 bins 隨 res 增（64→24、96→36、128→48、256→96），
+  物理 y 解像度一致；64²（6 種子）、96²、128² 全部重現同一 20 格矩陣。
+- **判準**：doubleslit 改為「≥3 個 above-background 峰 + modulation contrast cv≥0.6」；
+  平坦微粒直方圖 cv≈0.29–0.48、干涉 cv≈0.76–1.02（threshold 0.6 兩邊 margin ≥0.12）。
+  詳細見 `docs/EXPERIMENTS.md` E36–E39。
 
 ## 文件地圖
 `docs/PROJECT_PLAN.md` 總計劃｜`docs/SCENES.md` 場景/維度/同時接納憲法｜

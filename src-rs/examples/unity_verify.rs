@@ -11,18 +11,19 @@ fn parse_f(s: &str, key: &str) -> f32 {
 fn main() {
     let steps: u32 = std::env::args().nth(1).and_then(|s| s.parse().ok()).unwrap_or(1200);
     let nseeds: u64 = std::env::args().nth(2).and_then(|s| s.parse().ok()).unwrap_or(8);
-    let envs = [5u32, 1, 3];
+    let res: u32 = std::env::args().nth(3).and_then(|s| s.parse().ok()).unwrap_or(64);
+    let envs = [5u32, 1, 3, 7];
     let names = ["corpuscular", "wave", "born", "guidance", "hforce"];
-    let e = wave_engine::WaveEngine::new(64, 64);
+    let e = wave_engine::WaveEngine::new(res, res);
     for env in envs {
-        println!("== env {} (steps={}) ==", env, steps);
+        println!("== env {} (steps={}, res={}) ==", env, steps, res);
         for fi in 0..5 {
             let mut passes = 0u64;
             let mut cmin = f32::MAX;
             let mut cmax = f32::MIN;
             let mut masses = Vec::new();
             for seed in 0..nseeds {
-                let j = e.unity_probe(env, fi, steps, seed);
+                let j = e.unity_probe_res(env, fi, steps, seed, res);
                 let p = j.contains("\"pass\":true");
                 if p {
                     passes += 1;
