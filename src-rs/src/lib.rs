@@ -211,10 +211,10 @@ impl WaveEngine {
             rays_on: false,
             projs: vec![0.0; 96 * 96 * 3],
             disp_on: false,
-            chr_re: vec![0.0; 9216],
-            chr_im: vec![0.0; 9216],
-            chb_re: vec![0.0; 9216],
-            chb_im: vec![0.0; 9216],
+            chr_re: vec![0.0; n],
+            chr_im: vec![0.0; n],
+            chb_re: vec![0.0; n],
+            chb_im: vec![0.0; n],
             sol_r: solver::Solver::new(),
             sol_b: solver::Solver::new(),
             disp_rgb: vec![0.0; n * 6],
@@ -2007,6 +2007,19 @@ mod tests {
         }
         let mx = e.avg.iter().cloned().fold(0.0f32, f32::max);
         assert!(mx > 0.1, "avg max {mx}");
+    }
+
+    #[test]
+    fn dispersion_works_at_128_and_256() {
+        for r in [128u32, 256] {
+            let mut e = WaveEngine::new(r, r);
+            e.set_scene(3);
+            e.set_disp(true);
+            e.step(0.016);
+            e.step(0.016);
+            assert_eq!(e.chr_re.len(), (r * r) as usize);
+            assert!(e.chr_re.iter().all(|v| v.is_finite()));
+        }
     }
 
     #[test]

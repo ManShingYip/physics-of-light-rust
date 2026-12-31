@@ -3,7 +3,7 @@
 ## 1. 三層測試
 | 層 | 工具 | 命令 | 內容 |
 |---|---|---|---|
-| 單元 | cargo test | `cd src-rs; cargo test` | 12 項：CDF/真空/上限、RNG 確定、速度夾、parser 拒絕/接受/優先序、exact 反演回合、swap 不變、config round-trip、avg 累積、QP 均勻密度零力、3D 真空取樣 |
+| 單元 | cargo test | `cd src-rs; cargo test` | 13 項：CDF/真空/上限、RNG 確定、速度夾、parser 拒絕/接受/優先序、exact 反演回合、swap 不變、config round-trip、avg 累積、128/256 色散不 panic、QP 均勻密度零力、3D 真空取樣 |
 | 後端整合 | in-page selftest | URL 加 `?selftest=1` | 9 項 PASS/FAIL 印畫面＋console：wasm_add、場能量、commits 上限、雙縫 peaks≥3、真空無點、速度夾、parser×2、glue_obstruction_localized |
 | 後端物理 | CPU dump | `cargo run --example dump` + `python examples/raw2png.py` | 無 GPU 睇 solver 場（干涉扇形） |
 | 全鏈畫面 | playwright | `node scripts/shot.mjs <out> <url> <ms> <scene> <js>` | 真 Chrome+SwiftShader WebGPU 截圖 |

@@ -23,7 +23,7 @@
 
 ## 測試
 ```
-cd src-rs && cargo test                      # 12 unit（含 exact 反演回合、swap 不變、parser）
+cd src-rs && cargo test                      # 13 unit（含 exact 反演回合、swap 不變、parser、128/256 色散不 panic）
 URL?selftest=1                               # 9 項 in-page 後端自檢
 node scripts/shot.mjs out.png <url> <ms> <scene|none> <js|none>   # 全鏈截圖（playwright+SwiftShader）
 cd src-rs && cargo run --example unity_dbg    # host 側統一矩陣回歸（15 格矩陣）

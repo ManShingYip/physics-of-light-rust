@@ -158,3 +158,12 @@ guidance f / hforce P 差異證實為稀疏 trail 取樣的種子噪聲，不可
 corpuscular=0.5012（|shift|>0.02 判準）；doubleslit guidance=0.4723、hforce=0.4638、corpuscular=0.4829。
 結論：**假說 H（guidance／hforce 統一雙縫、影、棱鏡）成立**——三關全綠；corpuscular 只過幾何影
 （雙縫 0/6、棱鏡 0/6）；wave/born/guidance/hforce 四列三關全綠。wasm selftest 9/9、run_unity(1200) 重現同矩陣。
+
+## E37 — 2026-12-31 瀏覽器實測：色散在 res=128/256 崩潰（工程）
+症狀：live 站切到 prism、勾 dispersion + time-avg 後 wasm panic（RuntimeError: unreachable，
+solver::laplacian panic_bounds_check），模擬迴圈停死（t 凍結）。
+根因：`WaveEngine::new` 把色散通道 `chr_re/chr_im/chb_re/chb_im` 硬編碼成 9216（96²），
+但預設 res=128（或 256）時 `wave_step(w,h)` 以 w×h 索引 → 越界。
+修：四條通道改 `vec![0.0; n]`（n=width×height）；加單元測試 `dispersion_works_at_128_and_256`。
+驗證：cargo test 13/13；重建 wasm；node 直接 `new WaveEngine(128,128) + set_scene(3) + set_disp(true) + step()` 正常；
+live 站重新載入後 prism + dispersion + time-avg 正常顯示。教訓：**所有 per-res buffer 長度須跟 n，唔可以硬編碼 96²**。
