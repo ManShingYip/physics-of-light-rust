@@ -1,0 +1,4 @@
+run_id,slit_d_mm,sigma_d_mm,lambda_nm,sigma_lambda_nm,screen_L_m,sigma_L_m,fringe_dy_mm,sigma_dy_mm,num_fringes_averaged,laser_source,notes
+EXAMPLE_01,0.25,0.01,532,10,1.000,0.003,2.13,0.08,10,532nm_green_pointer,TEMPLATE_ROW_REPLACE_WITH_REAL_MEASUREMENT
+EXAMPLE_02,0.25,0.01,532,10,1.500,0.003,3.19,0.10,10,same,TEMPLATE_ROW_REPLACE_WITH_REAL_MEASUREMENT
+EXAMPLE_03,0.25,0.01,532,10,2.000,0.004,4.26,0.12,10,same,TEMPLATE_ROW_REPLACE_WITH_REAL_MEASUREMENT

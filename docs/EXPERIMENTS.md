@@ -218,3 +218,15 @@ live 站重新載入後 prism + dispersion + time-avg 正常顯示。教訓：**
      `unity_probe_res(7,4,1200,0,96)` PASS、`unity_probe_res(5,3,1200,0,128)` PASS（48 bins）。
    - live UI：矩陣加 force 行標籤與說明；按 `u` 同步約 40–46 秒。
    剩餘限制：256² 只做色散單元測試，未跑完整 20 格矩陣（成本 ~8 分鐘/種子）。
+
+## E40 — 2026-12-31 獨立第二意見：撤回 env 7「獨立證據」宣稱，重分類為 Coupling Demo
+獨立評估指出：E39 的 env 7 只有 hforce 掛上重力項，wave／born／guidance 定義中本來就冇重力；
+「只有 hforce PASS」屬循環論證、唔係對競爭模型的公平否證，作為物理證據會變成扣分項。
+- 決定：保留 E39 的數值與程式（作為探索層耦合展示），但**撤回「hforce 是獨立第五公式／四關全綠＝證明」宣稱**；
+  env 7 在 UI／README 改名 **Coupling Demo (gravity slot)**，矩陣註明「探索層展示，非定量驗證」。
+- 聯合文件：`docs/PHYSICS_SPEC.md`（Draft v1.0）區分三層：guidance 係速度場 v=J/ρ（m·s⁻¹，不是力）；
+  真實光力係層級 2 輻射壓 F=P/c、2P/c；層級 3 新物理預留 δF≡0（現時無新物理宣稱）；列出 Cassini／Fermi GRB／Bell 約束。
+- 公平重力偏折對決改由 Phase 1 B3（同一 Φ(r) 同時給 wave 等效折射率 n≈1−2Φ/c² 與 corpuscular 牛頓加速度，
+  檢驗 Δθ_GR/Δθ_Newt→2）負責；規格已鎖定於 `docs/PREREGISTER.md`，執行器 `physics_benchmarks` **尚未實作**。
+- 同步新增 `CITATION.cff`、`data/tabletop_double_slit.csv`（模板）、`docs/README_PATCH_AND_DATA.md`、
+  `docs/CODE_TEMPLATES_BUNDLE.md`（Phase 1–4 模板，未啟用）。README 與 `?` help overlay 已更新為誠實定位。

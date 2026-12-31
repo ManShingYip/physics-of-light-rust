@@ -649,14 +649,14 @@ async function main(): Promise<void> {
       for (const n of names) html += '<td style="padding:2px 5px">' + n + '</td>'
       html += '</tr>'
       for (const r of rows) {
-        const label = r.env === 7 ? 'force' : 'sc' + String(r.env)
+        const label = r.env === 7 ? 'coupling*' : 'sc' + String(r.env)
         html += '<tr><td style="padding:2px 5px">' + label + '</td>'
         for (const c of r.cells) {
           html += '<td style="padding:2px 5px;color:' + (c.pass ? '#6f6' : '#f66') + '">' + (c.pass ? 'PASS' : 'fail') + '</td>'
         }
         html += '</tr>'
       }
-      html += '</table><div style="font-size:10px;color:#999">一欄全綠=統一公式；force(7)=重力井（只有 hforce 含重力項）</div>'
+      html += '</table><div style="font-size:10px;color:#999">探索層展示，非定量驗證；*coupling = 外力耦合展示（只有 hforce 有重力項，不是公平否證）</div>'
       el.unityBox.innerHTML = html
     }, 30)
   }

@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+title: "Physics of Light (Rust/WASM): Reproducible Wave Optics & Guidance-Field Sandbox"
+message: "If you use this software or benchmark suite, please cite it as below."
+type: software
+authors:
+  - family-names: "Yip"
+    given-names: "Man Shing"
+    alias: "ManShingYip"
+repository-code: "https://github.com/ManShingYip/physics-of-light-rust"
+url: "https://manshingyip.github.io/physics-of-light-rust/"
+abstract: >-
+  A deterministic Rust/WebAssembly wave-optics and guidance-field numerical
+  sandbox with WebGPU/WebGL2/CPU fallback rendering, preregistered quantitative
+  physics benchmarks, negative controls, and auditable red-team methodology logs.
+keywords:
+  - wave-optics
+  - bohmian-mechanics
+  - guidance-wave
+  - rust
+  - webassembly
+  - webgpu
+  - scientific-computing
+license: MIT
+version: "1.0.0-draft"
+date-released: "2026-12-31"

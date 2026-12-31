@@ -48,7 +48,7 @@
 - 權重滑桿全零：尾跡直線
 - sweep 來回：Pending↔Committed 可逆
 - dims：D=3 格鋭前、D=2 格尾跡
-- unity：corpuscular 只在 shadow 綠；wave/born/guidance 三關綠；**force(7) 只有 hforce 綠**（E39 v6）
+- unity（探索層，非定量驗證）：corpuscular 只在 shadow 綠；wave/born/guidance 三關綠；env 7 現標示為 **Coupling Demo***（只有 hforce 有重力項，非公平否證；E40）
 - doubleslit 判準：≥3 峰 + modulation contrast cv≥0.6（微粒 cv≈0.29–0.48；干涉 cv≈0.76–1.02）
 - 解析度：64² 6 種子、96²、128² 全部重現 20 格矩陣
 
