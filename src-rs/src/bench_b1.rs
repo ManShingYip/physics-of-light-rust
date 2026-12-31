@@ -2,21 +2,43 @@
 //
 // All simulated values come from the real solver (`crate::solver::wave_step`) on an
 // N x N complex field.  The medium (`n`, `mask`) is the fixed 48x48 grid expected by
-// wave_step; the barrier sits at normalized x ~ 0.30 (GN column 14) with two slits
-// separated by `d` and half-width 0.025, each slit being the 2 nearest open GN cells.
-// Observation column: x = 0.85 (L = 0.55 beyond the barrier).
+// wave_step.  Geometry (normalized coordinates):
+//   * barrier: 2 absorber GN columns (13,14) spanning x in [0.271, 0.3125), i.e. wall
+//     at x ~ 0.30; a single 1-column mask leaks too much for the soft 0.55/step absorber.
+//   * two slits: GN rows where |v - (0.5 +- d/2)| <= 0.025, each effectively 2 GN cells
+//     wide (0.0417); because the mask is quantized to 1/48, d_eff = 1/12, 1/8, 1/6 for
+//     nominal d = 0.08, 0.12, 0.16 (+4.17%).  The wave exits at x ~ 0.3125, so the
+//     effective screen distance is L_eff ~ 0.53-0.54 rather than the nominal 0.55.
+//   * observation column: x = 0.85 (L = 0.55 nominal); late-step time-averaged |psi|^2.
 //
 // Numerical dispersion relation of wave_step (derived from the update
 //   psi_{n+1} = psi_{n-1} + 2 i cdt L psi_n,  cdt = 0.10, dt = 1 step):
 //   sin(omega) = cdt * 4 [sin^2(kx/2) + sin^2(ky/2)]
 // i.e. omega = asin(4 cdt sin^2(kx/2)) for a beam travelling along x with carrier
 // wavenumber kx = 2*pi/(lambda*N) radians per cell (wavelength lambda*N cells).
-// The drive is e^{-i omega t}, matching the solver's drive convention.
+// The drive is e^{-i omega t}, matching the solver's drive convention.  Verified
+// empirically at N=128, lambda=0.04, d=0.12: measured spacing 0.222-0.223 vs
+// 2*pi*|kx''(0)|*L_eff/(d_eff*N) = 0.224.
 //
 // For the discrete scheme the central fringe spacing is
-//   dy = 2*pi*L*|kx''(0)|/d_eff = (lambda*L/d_eff) * (k0 / sin k0),
-// so discrete dispersion produces a real, measurable deviation k0/sin(k0) that is
-// reported as-is (no analytic correction is applied to the simulated spacing).
+//   dy = 2*pi*L_eff*|kx''(0)|/(d_eff*N) = (lambda*L_eff/d_eff) * (k0 / sin k0),
+// so discrete dispersion produces a real, measurable deviation k0/sin(k0) (1.30x at
+// N=128, 1.066x at N=256 for lambda=0.04; lambda=0.03 at N=64 is below Nyquist) that
+// is reported as-is, with no analytic correction applied to the simulated spacing.
+//
+// `steps` is a lower bound: if the CW front cannot reach x=0.85 and settle (paraxial
+// group velocity ~0.1-0.2 cells/step), extra real solver steps are run up to
+// 1.5*t_arrival + 150.  Insufficient runs report rel_err/l2 = 1.0 sentinels.
+//
+// Guidance: seeds 0..5, >=200 |psi|^2-sampled particles per seed injected as a steady
+// stream just left of the observation region (x ~ 0.34..0.38, downstream of the
+// barrier) and advected by crate::flux_vel2(pre_re, pre_im, re, im) exactly as
+// WaveEngine::advect_flux does.  Column density uses the accumulate_col window
+// |x-0.85| < 0.02, compared against the x-window-averaged wave intensity in the same
+// window (bins = 24*N/64).  L2 = ||p-q||_2/||p||_2 with p,q normalized to unit sum.
+// Known limitation: the legacy flux_vel2 current is ~4x the group velocity and carries
+// an O(sin omega) amplitude-gradient drift, so guidance density does not converge to
+// |psi|^2 within 10% at N=128 (measured ~0.29-0.86); reported as measured.
 
 use crate::solver::{wave_step, Solver};
 use crate::scene::GN;
@@ -39,7 +61,7 @@ enum Slits {
     SecondOnly,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 struct FringeEval {
     valid: bool,
     dy: f32,
@@ -138,7 +160,6 @@ struct SimOut {
     spawned: Vec<u32>,
     dead: Vec<u32>,
     avg_steps: u32,
-    omega: f32,
 }
 
 fn simulate(res: u32, steps: u32, d: f32, lambda: f32, which: Slits, guidance: bool) -> Option<SimOut> {
@@ -302,7 +323,7 @@ fn simulate(res: u32, steps: u32, d: f32, lambda: f32, which: Slits, guidance: b
     let spawned = seeds.iter().map(|g| g.spawned).collect();
     let dead = seeds.iter().map(|g| g.dead).collect();
     let alpha = omega_for(lambda, res as usize).unwrap();
-    Some(SimOut { wave_rows, wave_win_rows, guide_hist, alpha, steps_eff, nbins, spawned, dead, avg_steps: avg_count, omega })
+    Some(SimOut { wave_rows, wave_win_rows, guide_hist, alpha, steps_eff, nbins, spawned, dead, avg_steps: avg_count })
 }
 
 /// Extract fringe spacing from a time-averaged intensity profile at the obs column.
@@ -311,10 +332,12 @@ fn eval_fringe(profile: &[f32], res: usize) -> FringeEval {
     if n < 16 {
         return FringeEval { valid: false, dy: 0.0, n_peaks: 0, spacing_cv: 0.0, reason: "short profile" };
     }
-    // Gaussian smoothing (sigma = 2 cells) suppresses cell-scale ripple and merges
-    // sub-cell double-hump splitting of grazing fringes without shifting symmetric peaks.
-    let sigma = 2.0f32;
-    let rad = 6usize;
+    // Gaussian smoothing with a fixed physical width (sigma = 2/128 = 0.0156 normalized,
+    // i.e. 2 cells at N=128, 4 at N=256, 1 at N=64) suppresses grid-scale ripple and
+    // merges sub-cell double-hump splitting of grazing fringes without shifting
+    // symmetric peaks; the physical smoothing scale is resolution-independent.
+    let sigma = 2.0f32 * res as f32 / 128.0;
+    let rad = (3.0 * sigma).ceil() as usize;
     let mut kern = vec![0.0f32; 2 * rad + 1];
     let mut ksum = 0.0f32;
     for k in 0..=2 * rad {
@@ -441,7 +464,6 @@ struct CellResult {
     n_peaks: usize,
     l2: f64,
     l2_per_seed: Vec<f64>,
-    guidance_seeds: u32,
     spawned: Vec<u32>,
     dead: Vec<u32>,
     alpha: f32,
@@ -466,7 +488,6 @@ fn run_cell(res: u32, steps: u32, d: f32, lambda: f32, guidance: bool) -> CellRe
             n_peaks: 0,
             l2: 1.0,
             l2_per_seed: vec![1.0; GUIDE_SEEDS as usize],
-            guidance_seeds: GUIDE_SEEDS as u32,
             spawned: vec![0; GUIDE_SEEDS as usize],
             dead: vec![0; GUIDE_SEEDS as usize],
             alpha: 0.0,
@@ -490,7 +511,6 @@ fn run_cell(res: u32, steps: u32, d: f32, lambda: f32, guidance: bool) -> CellRe
         n_peaks: ev.n_peaks,
         l2,
         l2_per_seed,
-        guidance_seeds: GUIDE_SEEDS as u32,
         spawned: sim.spawned,
         dead: sim.dead,
         alpha: sim.alpha,
@@ -655,12 +675,23 @@ pub fn negative_controls(res: u32, steps: u32) -> String {
     let d = 0.12f32;
     let lambda = 0.040f32;
 
+    let unresolved = FringeEval {
+        valid: false,
+        dy: 0.0,
+        n_peaks: 0,
+        spacing_cv: 0.0,
+        reason: "wavelength unresolved at this grid",
+    };
+
     // NC-1: block one slit (slit 2) in the real solver, run the same B1 fringe evaluator.
-    let nc1 = if omega_for(lambda, n).is_none() {
-        FringeEval { valid: false, dy: 0.0, n_peaks: 0, spacing_cv: 0.0, reason: "wavelength unresolved at this grid" }
+    // The single-slit run is reused as one half of the NC-2 incoherent sum.
+    let (nc1, sim2) = if omega_for(lambda, n).is_none() {
+        (unresolved, None)
     } else {
-        let sim = simulate(res, steps, d, lambda, Slits::FirstOnly, false).unwrap();
-        eval_fringe(&sim.wave_rows, n)
+        let sim1 = simulate(res, steps, d, lambda, Slits::FirstOnly, false).unwrap();
+        let ev1 = eval_fringe(&sim1.wave_rows, n);
+        let sim2 = simulate(res, steps, d, lambda, Slits::SecondOnly, false).unwrap();
+        (ev1, Some((sim1, sim2)))
     };
     let nc1_triggered = !nc1.valid;
     let nc1_detail = format!(
@@ -671,18 +702,17 @@ pub fn negative_controls(res: u32, steps: u32) -> String {
     // NC-2: remove relative phase/coherence: independently evolve each single slit in the
     // real solver and add the time-averaged intensities incoherently (I = I1 + I2), then
     // run the same fringe evaluator.
-    let nc2 = if omega_for(lambda, n).is_none() {
-        FringeEval { valid: false, dy: 0.0, n_peaks: 0, spacing_cv: 0.0, reason: "wavelength unresolved at this grid" }
-    } else {
-        let sim1 = simulate(res, steps, d, lambda, Slits::FirstOnly, false).unwrap();
-        let sim2 = simulate(res, steps, d, lambda, Slits::SecondOnly, false).unwrap();
-        let inc: Vec<f32> = sim1
-            .wave_rows
-            .iter()
-            .zip(sim2.wave_rows.iter())
-            .map(|(a, b)| a + b)
-            .collect();
-        eval_fringe(&inc, n)
+    let nc2 = match sim2 {
+        None => unresolved,
+        Some((sim1, sim2)) => {
+            let inc: Vec<f32> = sim1
+                .wave_rows
+                .iter()
+                .zip(sim2.wave_rows.iter())
+                .map(|(a, b)| a + b)
+                .collect();
+            eval_fringe(&inc, n)
+        }
     };
     let nc2_triggered = !nc2.valid;
     let nc2_detail = format!(

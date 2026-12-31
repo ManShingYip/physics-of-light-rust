@@ -260,3 +260,14 @@ live 站重新載入後 prism + dispersion + time-avg 正常顯示。教訓：**
 ### 判斷與下一步（不更動 PREREGISTER 門檻）
 - 相位 1A 結論：**求解器與評估器均未達標**；B1 斜率在 256² 已接近理論（1.0035），但 R²、單組誤差、L2、收斂階數全數超標；B2 係求解器折射更新本身反向；NC-1/NC-2 評分器需要加入相干性/調制度判準。全部失敗數字已保留於 `bench/results.json` 與本條 E41，冇修改 `docs/PREREGISTER.md` 門檻。
 - 後續修正方向：B2 換正確折射更新；B1 修正粗遮罩幾何/峰值偵測（不改理論式）與評估器相位相干判準；修好後重跑 `--mode full` 並追加 E42。
+
+## E42 — 2027-01-01 B1 評估器更新後重跑 CI 模式（取代 E41 的 NC 與 B1 舊數字）
+背景：B1 sub-agent 在 E41 首次 full run 之後完成評估器修正（屏障改 2  absorber GN columns、固定物理寬度平滑、峰值偵測/ spacing CV 收緊、guidance 注入點移到屏障下游、NC-1/NC-2 真正用同一評估器判 rejected）。E41 的舊 full 結果仍保留為歷史紀錄；本條為更新後實測。
+指令：`cargo run --release --example physics_benchmarks -- --mode ci --steps 1200 --out bench/results.json`（commit `bf88faf`；`bench/results.json` 現為 CI mode resolutions `[64,128]`）
+- **退出碼 = 0**，`negative_controls_all_triggered = true`：NC-1 triggered=true（單縫 peaks=6, spacing_cv=0.732 rejected）；NC-2 triggered=true（非相干 peaks=3, spacing_cv=0.485 rejected）；NC-3 true；NC-4 true。
+- **B1 N=64**：1/9 有效（λ=0.030 低於 Nyquist）；`slope=null, R²=null, max_rel_err=1.0, l2_mean=1.657` → **EXCEEDED_TARGET**。
+- **B1 N=128**：**9/9 有效**；`slope=0.9501`（目標 [0.95,1.05]，剛在邊界內），`R²=0.9311`（<0.99），`max_rel_err=0.4946`（λ=0.030 色散誤差大，>5%），`l2_mean=0.4531`（>10%）→ **EXCEEDED_TARGET**。
+- **B1 收斂**：`e=[1.0, 0.215744]`，`p(64→128)=2.2126`（用 N=64 sentinel=1.0；128→256 未在更新版重跑）。
+- **B2 N=64/128**：0/9 PASS；`max_rel_err=0.4632 / 0.4625`；`sign_ok=false`、`monotonic=false`（根因同 E41：`wave_step` 相位 kick 造成反向折射與增益/不穩定）→ **EXCEEDED_TARGET**。
+- **256² 狀態**：更新版 `--mode full` 在 256² B1 執行過久（>4 分鐘未完成 B1 256），本次在時間限制下中止；`bench/results.json` 為完整 valid JSON 的 CI mode（64/128）。256² 需在後續用更長 timeout / 夜間 CI 重跑，E41 舊版 256² 數字不可與更新版混用。
+- 未修改 `docs/PREREGISTER.md` 任何門檻；所有新舊失敗數字均保留。
